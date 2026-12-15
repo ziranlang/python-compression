@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "name": "ziran/python-compression",
+  "license": "BSD-3-Clause",
+  "description": "Python interfaces for zlib, gzip.",
+  "dependencies": {
+    "ziran/python": "fdb2dcc7080e6e6177c0bc1f550f3ac6fb334f2d",
+    "ziran/zip": "a2bb6da55d123f3cb62ba148e64088cb50854481"
+  },
+  "entries": {
+    "zlib": {
+      "source": "zlib.c",
+      "kind": "library"
+    },
+    "gzip": {
+      "source": "gzip.c",
+      "kind": "library"
+    }
+  },
+  "hosts": {
+    "include": [
+      "py_compression.h"
+    ]
+  },
+  "assets": [
+    "LICENSE"
+  ]
+}

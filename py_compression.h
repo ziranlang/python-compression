@@ -1,5 +1,5 @@
 /* The portable codec implementations also back ziran/zip's zlib entry. */
-#include "py_common.h"
+#include "../python/py_common.h"
 #include <zx.h>
 #define ZIRAN_ZIP_API static
 #include "../zip/codecs.c"
