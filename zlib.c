@@ -29,15 +29,11 @@ static Value checksum(Value crc, Value args) {
 }
 
 static void zx_module_init(void) {
-  zxv_export("compress", zxv_bind(transform, zx(0)),
-             "(data: Uint8Array, level?: number, wbits?: number) => Uint8Array");
-  zxv_export("decompress", zxv_bind(transform, zx(1)),
-             "(data: Uint8Array, wbits?: number, bufsize?: number) => Uint8Array");
-  zxv_export("crc32", zxv_bind(checksum, zx_bool(1)),
-             "(data: Uint8Array, value?: number) => number");
-  zxv_export("adler32", zxv_bind(checksum, zx_bool(0)),
-             "(data: Uint8Array, value?: number) => number");
-  zxv_export("MAX_WBITS", zx(15), "number");
-  zxv_export("DEFLATED", zx(8), "number");
-  zxv_export("Z_DEFAULT_COMPRESSION", zx(-1), "number");
+  zxv_export("compress", zxv_bind(transform, zx(0)));
+  zxv_export("decompress", zxv_bind(transform, zx(1)));
+  zxv_export("crc32", zxv_bind(checksum, zx_bool(1)));
+  zxv_export("adler32", zxv_bind(checksum, zx_bool(0)));
+  zxv_export("MAX_WBITS", zx(15));
+  zxv_export("DEFLATED", zx(8));
+  zxv_export("Z_DEFAULT_COMPRESSION", zx(-1));
 }
