@@ -5,7 +5,7 @@
   "description": "Python interfaces for zlib, gzip.",
   "dependencies": {
     "ziran/python": "93873d0288ac3d3f81d02f90c9b2f354a7bdd900",
-    "ziran/zip": "ef8b4a182e3efc46c16a3afe331b00e1263692ea"
+    "ziran/zip": "781283f87338cfb1dfdb87eacf8371c284fa2fa0"
   },
   "entries": {
     "zlib": {
