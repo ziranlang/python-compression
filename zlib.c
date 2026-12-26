@@ -11,7 +11,11 @@ static Value checksum(Value crc, Value args) {
   if (floor(seed) != seed) {
     py_throw("TypeError", "integer checksum required");
   }
-  uint32_t value = (uint32_t)(int64_t)fmod(seed, 4294967296.0);
+  /* Integer conversion already reduces representable seeds modulo 2^32. */
+  if (seed < -0x1p63 || seed >= 0x1p63) {
+    seed = fmod(seed, 4294967296.0);
+  }
+  uint32_t value = (uint32_t)(int64_t)seed;
   size_t size;
   uint8_t *input = py_bytes_data(bytes, &size);
   if (zxv_truth(crc)) {
