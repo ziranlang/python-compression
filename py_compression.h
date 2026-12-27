@@ -2,9 +2,17 @@
 #include "../python/py_common.h"
 #include <zx.h>
 #include <stdio.h>
+/* The SDK's streaming zlib header includes the same ziran/zip sources
+ * with their private helper names prefixed. Keep gzip's direct entry small. */
+#ifdef ZIRAN_C_ZLIB_H
+#define Output __c_zip_Output
+#define append __c_zip_append
+#define write32 __c_zip_write32
+#else
 #define ZIRAN_ZIP_API static
 #include "../zip/codecs.c"
 #include "../zip/deflate.c"
+#endif
 
 /* Each entry owns one exception type. gzip.compress shares zlib.error for
  * invalid compression levels, while container errors derive from OSError. */

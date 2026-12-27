@@ -1,4 +1,6 @@
+#include <zlib.h>
 #include "py_compression.h"
+#include "py_zstream.h"
 
 static Value checksum(Value crc, Value args) {
   Value bytes = zx_get(args, 0);
@@ -18,16 +20,7 @@ static Value checksum(Value crc, Value args) {
   uint32_t value = (uint32_t)(int64_t)seed;
   size_t size;
   uint8_t *input = py_bytes_data(bytes, &size);
-  if (zxv_truth(crc)) {
-    value = ziran_zip_crc32(value, input, size);
-  } else {
-    /* Combine the codec's Adler-32 with the caller's initial state. */
-    unsigned digest = adler(input, size);
-    unsigned delta = ((value & 65535) + 65520) % 65521;
-    unsigned a = ((digest & 65535) + delta) % 65521;
-    unsigned b = ((digest >> 16) + (value >> 16) + delta * (size % 65521)) % 65521;
-    value = a | (b << 16);
-  }
+  value = zxv_truth(crc) ? crc32_z(value, input, size) : adler32_z(value, input, size);
   free(input);
   return zxv_number((double)value);
 }
@@ -35,15 +28,32 @@ static Value checksum(Value crc, Value args) {
 static void zx_module_init(void) {
   level_error = define_codec_error("zlib", "error", "Exception");
   zxv_export("error", level_error);
-  zxv_export("DEF_BUF_SIZE", zx(16384));
-  zxv_export("Z_NO_COMPRESSION", zx(0));
-  zxv_export("Z_BEST_SPEED", zx(1));
-  zxv_export("Z_BEST_COMPRESSION", zx(9));
+  zxv_export("DEF_BUF_SIZE", zx(PY_ZBUF));
+  zxv_export("DEF_MEM_LEVEL", zx(PY_ZMEM));
+  zxv_export("ZLIB_VERSION", zx(ZLIB_VERSION));
+  zxv_export("ZLIB_RUNTIME_VERSION", zxv_string(zlibVersion()));
+  zxv_export("compressobj", zxv_bind(make_stream, zx_bool(0)));
+  zxv_export("decompressobj", zxv_bind(make_stream, zx_bool(1)));
+  zxv_export("Z_NO_COMPRESSION", zx(Z_NO_COMPRESSION));
+  zxv_export("Z_BEST_SPEED", zx(Z_BEST_SPEED));
+  zxv_export("Z_BEST_COMPRESSION", zx(Z_BEST_COMPRESSION));
+  zxv_export("Z_DEFAULT_COMPRESSION", zx(Z_DEFAULT_COMPRESSION));
+  zxv_export("Z_DEFAULT_STRATEGY", zx(Z_DEFAULT_STRATEGY));
+  zxv_export("Z_FILTERED", zx(Z_FILTERED));
+  zxv_export("Z_HUFFMAN_ONLY", zx(Z_HUFFMAN_ONLY));
+  zxv_export("Z_RLE", zx(Z_RLE));
+  zxv_export("Z_FIXED", zx(Z_FIXED));
+  zxv_export("Z_NO_FLUSH", zx(Z_NO_FLUSH));
+  zxv_export("Z_PARTIAL_FLUSH", zx(Z_PARTIAL_FLUSH));
+  zxv_export("Z_SYNC_FLUSH", zx(Z_SYNC_FLUSH));
+  zxv_export("Z_FULL_FLUSH", zx(Z_FULL_FLUSH));
+  zxv_export("Z_FINISH", zx(Z_FINISH));
+  zxv_export("Z_BLOCK", zx(Z_BLOCK));
+  zxv_export("Z_TREES", zx(Z_TREES));
   zxv_export("compress", zxv_bind(transform, zx(0)));
   zxv_export("decompress", zxv_bind(transform, zx(1)));
   zxv_export("crc32", zxv_bind(checksum, zx_bool(1)));
   zxv_export("adler32", zxv_bind(checksum, zx_bool(0)));
-  zxv_export("MAX_WBITS", zx(15));
-  zxv_export("DEFLATED", zx(8));
-  zxv_export("Z_DEFAULT_COMPRESSION", zx(-1));
+  zxv_export("MAX_WBITS", zx(MAX_WBITS));
+  zxv_export("DEFLATED", zx(Z_DEFLATED));
 }

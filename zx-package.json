@@ -21,7 +21,8 @@
   "hosts": {
     "include": [
       "gzip_file.h",
-      "py_compression.h"
+      "py_compression.h",
+      "py_zstream.h"
     ]
   },
   "assets": [
