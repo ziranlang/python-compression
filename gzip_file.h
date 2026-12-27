@@ -34,20 +34,39 @@ static Value gzip_fileno(Value self, Value args) {
   return zx_method(gzip_stream(self), "fileno");
 }
 
+static Value gzip_raw_read(Value context, Value args) {
+  Value self = zx_get(context, 0), raw = zx_get(context, 1);
+  Value members = zx_get(context, 2), read = zx_get(context, 3);
+  double pos = zx_number(zx_method(raw, "tell"));
+  double count = zx_number(zx_get(args, 0));
+  int index = (int)zx_number(zx_get(context, 4));
+  if (index && pos < zx_number(zx_get(zx_get(members, index - 1), 0))) {
+    index = 0;
+  }
+  for (; index < zx_length(members); index++) {
+    Value member = zx_get(members, index);
+    double remaining = zx_number(zx_get(member, 0)) - pos;
+    if (remaining > 0 || index + 1 == zx_length(members)) {
+      zx_set(context, 4, index);
+      zx_set(self, "mtime", zx_get(member, 1));
+      return zx_call(read, remaining < count ? remaining : count);
+    }
+  }
+  return py_make_bytes(NULL, 0);
+}
+
 static Value gzip_input(Value self) {
   Value buffer = zx_get(self, "$buffer");
   if (py_absent(buffer)) {
-    Value packed = zx_method(gzip_stream(self), "read");
-    Value data = transform(zx(3), zx_list(packed));
-    buffer = zx_call(zxv_import("ziran/python-io/io.c", "BytesIO"), data);
+    Value packed = zx_method(gzip_stream(self), "read"), members = zx_array();
+    Value data = decode_gzip(packed, members);
+    Value raw = zx_call(zxv_import("ziran/python-io/io.c", "BytesIO"), data);
+    Value context = zx_list(self, raw, members, zx_get(raw, "read"), 0);
+    zx_set(raw, "read", zxv_bind(gzip_raw_read, context));
+    buffer = zx_call(zxv_import("ziran/python-io/io.c", "BufferedReader"), raw);
     zx_set(self, "$buffer", buffer);
-    if (zx_length(packed) >= 10) {
-      double t = 0;
-      for (int i = 7; i >= 4; i--) {
-        t = 256 * t + zx_number(zx_get(packed, i));
-      }
-      zx_set(self, "mtime", t);
-    }
+    zx_set(self, "$members", members);
+    zx_set(self, "$size", zx_length(data));
   }
   return buffer;
 }
@@ -75,15 +94,6 @@ static Value gzip_read(Value context, Value args) {
     return py_make_bytes(NULL, 0);
   }
   Value buffer = gzip_input(self);
-  if (peek) {
-    Value pos = zx_method(buffer, "tell");
-    Value value = zx_method(buffer, "read", 8192);
-    zx_method(buffer, "seek", pos);
-    return value;
-  }
-  if (single && zx_number(count) < 0) {
-    count = zx(8192);
-  }
   return zx_call(zx_get(buffer, op), count);
 }
 
@@ -151,11 +161,22 @@ static Value gzip_seek(Value self, Value args) {
     return zx(0);
   }
   Value buffer = gzip_input(self);
-  double end = zx_number(zx_method(buffer, "seek", 0, 2));
+  double end = zx_number(zx_get(self, "$size"));
   if (whence == 2) {
     position += end;
   }
-  return zx_method(buffer, "seek", position < 0 ? 0 : position > end ? end : position);
+  position = position < 0 ? 0 : position > end ? end : position;
+  // Seeking forward consumes the bytes up to the target. At a boundary
+  // the next timestamp only becomes visible on the following read.
+  Value members = zx_get(self, "$members");
+  for (int i = 0; position > 0 && i < zx_length(members); i++) {
+    Value member = zx_get(members, i);
+    if (position <= zx_number(zx_get(member, 0))) {
+      zx_set(self, "mtime", zx_get(member, 1));
+      break;
+    }
+  }
+  return zx_method(buffer, "seek", position);
 }
 
 /* A sync flush terminates a non-final DEFLATE block on a byte boundary.
@@ -165,29 +186,8 @@ static void gzip_emit(Value self, int final) {
   size_t n, length = 0;
   uint8_t *data = py_bytes_data(zx_method(buffer, "getvalue"), &n);
   uint32_t crc = ziran_zip_crc32((uint32_t)zx_number(zx_get(self, "$crc")), data, n);
-  uint8_t *packed;
-  if (final) {
-    packed = zc_compress(ZC_DEFLATE, data, n, (int)zx_number(zx_get(self, "$level")),
-                         &length);
-  } else {
-    size_t blocks = n / 65535 + 2;
-    packed = blocks <= (SIZE_MAX - n) / 5 ? malloc(n + blocks * 5) : NULL;
-    if (packed) {
-      size_t at = 0;
-      for (;;) {
-        unsigned count = n - at > 65535 ? 65535 : (unsigned)(n - at);
-        packed[length++] = 0;
-        write32(packed + length, count | ((count ^ 65535u) << 16));
-        length += 4;
-        if (!count) {
-          break;
-        }
-        memcpy(packed + length, data + at, count);
-        length += count;
-        at += count;
-      }
-    }
-  }
+  uint8_t *packed =
+      zc_deflate_block(data, n, (int)zx_number(zx_get(self, "$level")), final, &length);
   free(data);
   if (!packed) {
     py_throw("MemoryError", "compression failed");
@@ -263,6 +263,7 @@ static Value gzip_close(Value self, Value args) {
   zx_set(self, "fileobj", zx_null());
   zx_set(self, "myfileobj", zx_null());
   zx_set(self, "$buffer", zx_null());
+  zx_set(self, "$members", zx_null());
   zx_set(self, "closed", zx_bool(1));
   if (!py_absent(owned)) {
     zx_method(owned, "close");

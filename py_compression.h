@@ -1,6 +1,7 @@
 /* The portable codec implementations also back ziran/zip's zlib entry. */
 #include "../python/py_common.h"
 #include <zx.h>
+#include <stdio.h>
 #define ZIRAN_ZIP_API static
 #include "../zip/codecs.c"
 #include "../zip/deflate.c"
@@ -107,6 +108,66 @@ static void decode_failure(Value data, int gzip, ZcFormat format, ZcStatus statu
   zxv_throw(zxv_call1(codec_error, zx("invalid compressed data")));
 }
 
+/* Python permits NUL padding between members. Preserve the boundaries for
+ * BufferedReader so a single raw read never leaks into the next member. */
+static Value decode_gzip(Value data, Value members) {
+  size_t size;
+  uint8_t *input = py_bytes_data(data, &size);
+  Output combined = {.limit = UINT32_MAX};
+  size_t at = 0;
+  while (at < size) {
+    size_t length = 0;
+    ZcGzipMember info;
+    ZcStatus status;
+    uint8_t *part = zc_gunzip_member(
+        input + at, size - at, combined.limit - combined.size, &length, &info, &status);
+    if (!part) {
+      free(combined.data);
+      free(input);
+      if (status == ZC_MEMORY || status == ZC_LIMIT) {
+        py_throw("MemoryError", "decompression failed");
+      }
+      if (info.trailer) {
+        if (info.crc == info.expected_crc) {
+          zxv_throw(zx_call(codec_error, "Incorrect length of data produced"));
+        }
+        if (py_absent(members)) {
+          zxv_throw(zx_call(codec_error, "CRC check failed"));
+        }
+        char message[72];
+        snprintf(message, sizeof message, "CRC check failed 0x%x != 0x%x",
+                 (unsigned)info.expected_crc, (unsigned)info.crc);
+        zxv_throw(zx_call(codec_error, message));
+      }
+      Value remaining = at ? zxv_new_bytes(zxv_range(data, at, size - at)) : data;
+      decode_failure(remaining, 1, ZC_GZIP, status);
+    }
+    if (!combined.data) {
+      combined.data = part;
+      combined.cap = combined.size = length;
+    } else {
+      int ok = !length || append(&combined, part, length);
+      free(part);
+      if (!ok) {
+        free(input);
+        free(combined.data);
+        py_throw("MemoryError", "decompression failed");
+      }
+    }
+    if (!py_absent(members)) {
+      zxv_append(members, zx_list((double)combined.size, (double)info.mtime));
+    }
+    at += info.consumed;
+    while (at < size && !input[at]) {
+      at++;
+    }
+  }
+  free(input);
+  Value result = py_make_bytes(combined.data, combined.size);
+  free(combined.data);
+  return result;
+}
+
 static int option_int(Value value) {
   double number = zx_number(value);
   if (!zxv_is_number(value) || !(number >= -2147483648.0 && number <= 2147483647.0) ||
@@ -159,8 +220,8 @@ static Value transform(Value mode, Value args) {
     }
     mtime = (unsigned)seconds;
   }
-  if (gzip && unpack && !zx_length(data)) {
-    return py_make_bytes(NULL, 0);
+  if (gzip && unpack) {
+    return decode_gzip(data, zx_null());
   }
   size_t size, length = 0;
   uint8_t *input = py_bytes_data(data, &size);
@@ -168,8 +229,6 @@ static Value transform(Value mode, Value args) {
   uint8_t *output;
   if (!unpack) {
     output = zc_compress(format, input, size, level, &length);
-  } else if (gzip) {
-    output = zc_gunzip(input, size, UINT32_MAX, &length, &status);
   } else {
     output = zc_decompress(format, input, size, UINT32_MAX, &length);
   }
