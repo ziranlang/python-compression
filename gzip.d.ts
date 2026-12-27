@@ -2,3 +2,5 @@
 export declare function decompress(...args: any[]): any;
 
 export declare function compress(...args: any[]): any;
+
+export declare const BadGzipFile: any;

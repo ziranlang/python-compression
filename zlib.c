@@ -33,6 +33,12 @@ static Value checksum(Value crc, Value args) {
 }
 
 static void zx_module_init(void) {
+  level_error = define_codec_error("zlib", "error", "Exception");
+  zxv_export("error", level_error);
+  zxv_export("DEF_BUF_SIZE", zx(16384));
+  zxv_export("Z_NO_COMPRESSION", zx(0));
+  zxv_export("Z_BEST_SPEED", zx(1));
+  zxv_export("Z_BEST_COMPRESSION", zx(9));
   zxv_export("compress", zxv_bind(transform, zx(0)));
   zxv_export("decompress", zxv_bind(transform, zx(1)));
   zxv_export("crc32", zxv_bind(checksum, zx_bool(1)));

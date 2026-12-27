@@ -5,6 +5,108 @@
 #include "../zip/codecs.c"
 #include "../zip/deflate.c"
 
+/* Each entry owns one exception type. gzip.compress shares zlib.error for
+ * invalid compression levels, while container errors derive from OSError. */
+static Value codec_error;
+static Value level_error;
+
+static Value new_codec_error(Value name, Value args) {
+  Value kw;
+  py_split_args(args, &kw);
+  if (!py_absent(kw) && zx_length(zxv_keys(kw))) {
+    py_throw_val("TypeError", zx_join(name, "() takes no keyword arguments"));
+  }
+  Value value = zxv_invoke_values(zx_get(codec_error, "__base__"), args);
+  zx_set(value, "$type", codec_error);
+  zx_set(value, "kind", name);
+  return value;
+}
+
+static Value define_codec_error(const char *module, const char *name,
+                                const char *base) {
+  codec_error = zxv_bind(new_codec_error, zx(name));
+  zx_set(codec_error, "kind", name);
+  zx_set(codec_error, "__name__", name);
+  zx_set(codec_error, "__module__", module);
+  zx_set(codec_error, "__base__",
+         zx_get(zxv_import("ziran/python/exceptions.c", "types"), base));
+  return codec_error;
+}
+
+/* gzip reports the first one or two bytes using Python bytes-literal quoting. */
+static Value bad_magic(Value data) {
+  size_t count = zx_length(data) > 1 ? 2 : 1;
+  unsigned first = zx_number(zx_get(data, 0));
+  unsigned last = zx_number(zx_get(data, count - 1));
+  char quote =
+      (first == '\'' || last == '\'') && first != '"' && last != '"' ? '"' : '\'';
+  char text[12] = {'b', quote};
+  size_t at = 2;
+  for (size_t i = 0; i < count; i++) {
+    unsigned byte = i ? last : first;
+    if (byte == (unsigned)quote || byte == '\\') {
+      text[at++] = '\\';
+      text[at++] = byte;
+    } else if (byte == '\t' || byte == '\n' || byte == '\r') {
+      text[at++] = '\\';
+      text[at++] = byte == '\t' ? 't' : byte == '\n' ? 'n' : 'r';
+    } else if (byte < 32 || byte > 126) {
+      const char *hex = "0123456789abcdef";
+      text[at++] = '\\';
+      text[at++] = 'x';
+      text[at++] = hex[byte >> 4];
+      text[at++] = hex[byte & 15];
+    } else {
+      text[at++] = byte;
+    }
+  }
+  text[at++] = quote;
+  text[at] = 0;
+  return zx_join("Not a gzipped file (", text, ")");
+}
+
+static void decode_failure(Value data, int gzip, ZcFormat format, ZcStatus status) {
+  size_t size = zx_length(data);
+  if (gzip) {
+    if (size < 2 || zx_number(zx_get(data, 0)) != 31 ||
+        zx_number(zx_get(data, 1)) != 139) {
+      zxv_throw(zxv_call1(codec_error, bad_magic(data)));
+    }
+    if (size < 10 || status == ZC_TRUNCATED) {
+      py_throw("EOFError",
+               "Compressed file ended before the end-of-stream marker was reached");
+    }
+    if (zx_number(zx_get(data, 2)) != 8) {
+      zxv_throw(zxv_call1(codec_error, zx("Unknown compression method")));
+    }
+  } else if (format == ZC_ZLIB) {
+    if (size >= 2) {
+      unsigned cmf = zx_number(zx_get(data, 0));
+      unsigned flg = zx_number(zx_get(data, 1));
+      if ((cmf * 256 + flg) % 31) {
+        zxv_throw(
+            zxv_call1(codec_error,
+                      zx("Error -3 while decompressing data: incorrect header check")));
+      }
+      if ((cmf & 15) != 8) {
+        zxv_throw(zxv_call1(
+            codec_error,
+            zx("Error -3 while decompressing data: unknown compression method")));
+      }
+      if (cmf > 120) {
+        zxv_throw(zxv_call1(
+            codec_error, zx("Error -3 while decompressing data: invalid window size")));
+      }
+    }
+    if (size < 3) {
+      zxv_throw(zxv_call1(
+          codec_error,
+          zx("Error -5 while decompressing data: incomplete or truncated stream")));
+    }
+  }
+  zxv_throw(zxv_call1(codec_error, zx("invalid compressed data")));
+}
+
 static int option_int(Value value) {
   double number = zx_number(value);
   if (!zxv_is_number(value) || !(number >= -2147483648.0 && number <= 2147483647.0) ||
@@ -30,7 +132,7 @@ static Value transform(Value mode, Value args) {
     level = option_int(
         py_arg(args, n, 1, kw, gzip ? "compresslevel" : "level", zx(gzip ? 9 : -1)));
     if (level < -1 || level > 9) {
-      py_throw("error", "Bad compression level");
+      zxv_throw(zxv_call1(level_error, zx("Bad compression level")));
     }
   }
   if (!gzip) {
@@ -42,7 +144,7 @@ static Value transform(Value mode, Value args) {
     } else if (unpack && bits == 47) {
       format = zx_length(data) && zx_number(zx_get(data, 0)) == 31 ? ZC_GZIP : ZC_ZLIB;
     } else if (bits != 15 && !(unpack && bits == 0)) {
-      py_throw("error", "unsupported window size");
+      zxv_throw(zxv_call1(codec_error, zx("unsupported window size")));
     }
     if (unpack && option_int(py_arg(args, n, 2, kw, "bufsize", zx(16384))) < 0) {
       py_throw("ValueError", "bufsize must be non-negative");
@@ -57,16 +159,26 @@ static Value transform(Value mode, Value args) {
     }
     mtime = (unsigned)seconds;
   }
+  if (gzip && unpack && !zx_length(data)) {
+    return py_make_bytes(NULL, 0);
+  }
   size_t size, length = 0;
   uint8_t *input = py_bytes_data(data, &size);
-  uint8_t *output = unpack ? zc_decompress(format, input, size, UINT32_MAX, &length)
-                           : zc_compress(format, input, size, level, &length);
+  ZcStatus status = ZC_OK;
+  uint8_t *output;
+  if (!unpack) {
+    output = zc_compress(format, input, size, level, &length);
+  } else if (gzip) {
+    output = zc_gunzip(input, size, UINT32_MAX, &length, &status);
+  } else {
+    output = zc_decompress(format, input, size, UINT32_MAX, &length);
+  }
   free(input);
   if (!output) {
-    if (!unpack) {
-      py_throw("MemoryError", "compression failed");
+    if (!unpack || status == ZC_MEMORY) {
+      py_throw("MemoryError", unpack ? "decompression failed" : "compression failed");
     }
-    py_throw(gzip ? "BadGzipFile" : "error", "invalid compressed data");
+    decode_failure(data, gzip, format, status);
   }
   if (gzip && !unpack) {
     write32(output + 4, mtime);
