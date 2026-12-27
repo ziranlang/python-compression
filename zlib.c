@@ -20,7 +20,10 @@ static Value checksum(Value crc, Value args) {
   uint32_t value = (uint32_t)(int64_t)seed;
   size_t size;
   uint8_t *input = py_bytes_data(bytes, &size);
-  value = zxv_truth(crc) ? crc32_z(value, input, size) : adler32_z(value, input, size);
+  /* py_bytes_data returns a non-null buffer even for an empty input. The
+   * portable CRC entry can therefore update the seed directly. */
+  value = zxv_truth(crc) ? ziran_zip_crc32(value, input, size)
+                         : adler32_z(value, input, size);
   free(input);
   return zxv_number((double)value);
 }
