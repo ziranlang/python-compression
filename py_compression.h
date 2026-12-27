@@ -23,14 +23,22 @@ static Value new_codec_error(Value name, Value args) {
   return value;
 }
 
+/* Importing zlib for a checksum should not construct every exception class.
+ * Resolve the actual shared base on first inspection or construction. */
+static Value codec_base(Value name, Value args) {
+  (void)args;
+  Value registry = zxv_import("ziran/python/exception_registry.c", "registry");
+  return zxv_get(zx_get(registry, "types"), name);
+}
+
 static Value define_codec_error(const char *module, const char *name,
                                 const char *base) {
   codec_error = zxv_bind(new_codec_error, zx(name));
   zx_set(codec_error, "kind", name);
   zx_set(codec_error, "__name__", name);
   zx_set(codec_error, "__module__", module);
-  zx_set(codec_error, "__base__",
-         zx_get(zxv_import("ziran/python/exceptions.c", "types"), base));
+  zxv_define_property(codec_error, zx("__base__"),
+                      zx_props("get", zxv_bind(codec_base, zx(base))));
   return codec_error;
 }
 
@@ -110,10 +118,10 @@ static void decode_failure(Value data, int gzip, ZcFormat format, ZcStatus statu
 
 /* Python permits NUL padding between members. Preserve the boundaries for
  * BufferedReader so a single raw read never leaks into the next member. */
-static Value decode_gzip(Value data, Value members) {
+static Value decode_members(Value data, Value members, size_t limit) {
   size_t size;
   uint8_t *input = py_bytes_data(data, &size);
-  Output combined = {.limit = UINT32_MAX};
+  Output combined = {.limit = limit};
   size_t at = 0;
   while (at < size) {
     size_t length = 0;
@@ -124,6 +132,9 @@ static Value decode_gzip(Value data, Value members) {
     if (!part) {
       free(combined.data);
       free(input);
+      if (status == ZC_LIMIT && limit < UINT32_MAX) {
+        return zx_null();
+      }
       if (status == ZC_MEMORY || status == ZC_LIMIT) {
         py_throw("MemoryError", "decompression failed");
       }
@@ -166,6 +177,10 @@ static Value decode_gzip(Value data, Value members) {
   Value result = py_make_bytes(combined.data, combined.size);
   free(combined.data);
   return result;
+}
+
+static Value decode_gzip(Value data, Value members) {
+  return decode_members(data, members, UINT32_MAX);
 }
 
 static int option_int(Value value) {
