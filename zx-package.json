@@ -2,7 +2,7 @@
   "format": 1,
   "name": "ziran/python-compression",
   "license": "BSD-3-Clause",
-  "description": "Python interfaces for zlib, gzip.",
+  "description": "Python interfaces for zlib, gzip, bzip2 and LZMA.",
   "dependencies": {
     "ziran/python": "bc3b4235bfc0b9180c3ec4444a042a2e1f6a75c2",
     "ziran/python-io": "b35f0bb2594b7c9aed315a014c0f894d22553173",
@@ -11,6 +11,14 @@
   "entries": {
     "zlib": {
       "source": "zlib.c",
+      "kind": "library"
+    },
+    "bzip": {
+      "source": "bzip.c",
+      "kind": "library"
+    },
+    "lzma": {
+      "source": "lzma.c",
       "kind": "library"
     },
     "gzip": {
