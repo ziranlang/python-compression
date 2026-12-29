@@ -4,9 +4,9 @@
   "license": "BSD-3-Clause",
   "description": "Python interfaces for zlib, gzip, bzip2 and LZMA.",
   "dependencies": {
-    "ziran/python": "ba4fb6ef58fa9775eeb77c3a8b52dcd403d0f766",
-    "ziran/python-io": "1e246a259bf53dc9e4695e1c4fbe9d34b7dea351",
-    "ziran/zip": "d5a89b69d3c5272bacddb72267d7e553dde79782"
+    "ziran/python": "ab0f93c58159711cd0c58e88438826198d0075fe",
+    "ziran/python-io": "37cc74ad99146bc478ed701aac5af6e00a07a651",
+    "ziran/zip": "852798d85dc61fab47b8dbe06a579983749f99c9"
   },
   "entries": {
     "zlib": {
