@@ -279,7 +279,7 @@ static int gzip_name_char(Value name, int i) {
                            : (int)zx_char_code(name, i);
 }
 
-static Value gzip_header(Value self, Value args) {
+static Value gzip_write_header(Value self, Value args) {
   (void)args;
   Value name = zx_get(self, "name"), stamp = zx_get(self, "$stamp");
   int level = (int)zx_number(zx_get(self, "$level"));
@@ -396,7 +396,7 @@ static Value gzip_file(Value unused, Value args) {
   zx_set(self, "fileobj", file);
   zx_set(self, "myfileobj", own ? file : zx_null());
   if (write) {
-    Value outcome = zxv_protect(zxv_bind(gzip_header, self));
+    Value outcome = zxv_protect(zxv_bind(gzip_write_header, self));
     if (!zx_truth(zx_get(outcome, 0))) {
       if (own) {
         zx_method(file, "close");
