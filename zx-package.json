@@ -6,7 +6,7 @@
   "dependencies": {
     "ziran/python": "64cb277f2db238e0fde4c5d9fd692784dad7242f",
     "ziran/python-io": "1eb320dd1fe5e64d9901aeb07079d9ac736a9812",
-    "ziran/zip": "f4a442e9eb436d317051953774a6232000f31113"
+    "ziran/zip": "f41717e73468c0dfaeb968bd1bb6ca7895be2a04"
   },
   "entries": {
     "zlib": {
