@@ -5,7 +5,7 @@
   "description": "Python interfaces for zlib, gzip, bzip2 and LZMA.",
   "dependencies": {
     "ziran/python": "8f657dcaf10e5a9c91027f6801aa589569a1e166",
-    "ziran/python-io": "e6d2bff5220318f34b2f810e7f5647dc398d9f4f",
+    "ziran/python-io": "365d48c0590c75632ea340189de55658ebaae303",
     "ziran/zip": "8ef016c5e13ce42f3b1b971ac1b9dd59c4f1a4ce"
   },
   "entries": {
